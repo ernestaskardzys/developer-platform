@@ -1,0 +1,45 @@
+services:
+  localstack:
+    image: localstack/localstack:3.4
+    container_name: developer-platform-localstack
+    ports:
+      - "4566:4566"      # LocalStack Gateway (all services)
+      - "4510-4559:4510-4559"
+    environment:
+      - SERVICES=elasticache,rds,s3,iam,ec2,ssm,dynamodb,msk
+      - DEBUG=0
+      - DATA_DIR=/var/lib/localstack/data
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN:-}
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Postgres for local development — used by the postgres module when local_mode=true
+  postgres:
+    image: postgres:15-alpine
+    container_name: developer-platform-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: localdevpassword1234
+      POSTGRES_DB: devplatform
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Kind cluster is managed separately via: make kind-up
+  # See Makefile for setup instructions
+
+volumes:
+  localstack-data:
+  postgres-data:

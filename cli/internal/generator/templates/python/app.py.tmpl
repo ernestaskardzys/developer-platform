@@ -1,0 +1,48 @@
+import logging
+import os
+import random
+
+import redis
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title="[[.AppName]]", version="0.1.0")
+
+_rdb: redis.Redis | None = None
+if _addr := os.getenv("REDIS_ADDR"):
+    host, port = _addr.rsplit(":", 1)
+    _rdb = redis.Redis(host=host, port=int(port), password=os.getenv("REDIS_PASSWORD"), decode_responses=True)
+
+
+class HealthResponse(BaseModel):
+    status: str
+
+
+class HelloResponse(BaseModel):
+    message: str
+    service: str
+    redis_key: str | None = None
+    redis_value: int | None = None
+
+
+@app.get("/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    return HealthResponse(status="ok")
+
+
+@app.get("/api/hello", response_model=HelloResponse)
+def hello(name: str = "world") -> HelloResponse:
+    resp = HelloResponse(message=f"Hello, {name}!", service="[[.AppName]]")
+    if _rdb is not None:
+        try:
+            val = random.randint(1, 10**15)
+            key = f"hello:{val}"
+            _rdb.set(key, val, ex=60)
+            resp.redis_key = key
+            resp.redis_value = val
+        except Exception as exc:
+            logger.warning("redis error: %s", exc)
+    return resp

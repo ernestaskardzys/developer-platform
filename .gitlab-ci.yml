@@ -1,0 +1,13 @@
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+
+default:
+  tags:
+    - docker
+
+include:
+  - local: .gitlab/ci/infra.yml
+  - local: .gitlab/ci/cli.yml

@@ -1,0 +1,121 @@
+stages:
+  - lint
+  - test
+  - build
+  - deploy
+
+default:
+  tags:
+    - docker
+
+variables:
+  IMAGE: $REGISTRY/[[.AppName]]
+  TOFU_VERSION: "1.6.2"
+  TERRAGRUNT_VERSION: "0.55.0"
+
+lint:
+  stage: lint
+  image: golangci/golangci-lint:latest
+  script:
+    - golangci-lint run ./...
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+test:
+  stage: test
+  image: golang:1.22-alpine
+  script:
+    - go test ./... -v -race -coverprofile=coverage.out
+  coverage: '/^ok\s+.*\s+(\d+\.\d+)%/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.out
+    expire_in: 7 days
+  cache:
+    key: go-modules-$CI_COMMIT_REF_SLUG
+    paths:
+      - $GOPATH/pkg/mod/
+  needs:
+    - lint
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+build:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker login -u "$REGISTRY_USERNAME" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    - docker build -t "$IMAGE:$CI_COMMIT_SHA" -t "$IMAGE:latest" .
+    - docker push "$IMAGE:$CI_COMMIT_SHA"
+    - docker push "$IMAGE:latest"
+  needs:
+    - test
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+
+deploy-staging:
+  stage: deploy
+  image: ubuntu:22.04
+  variables:
+    AWS_ACCESS_KEY_ID: $STAGING_AWS_ACCESS_KEY_ID
+    AWS_SECRET_ACCESS_KEY: $STAGING_AWS_SECRET_ACCESS_KEY
+    AWS_DEFAULT_REGION: us-east-1
+  script:
+    - apt-get update -qq && apt-get install -y -qq curl unzip
+    - |
+      curl -sL "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.zip" \
+        -o /tmp/tofu.zip && unzip -q /tmp/tofu.zip -d /usr/local/bin tofu && chmod +x /usr/local/bin/tofu
+    - |
+      curl -sL "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_amd64" \
+        -o /usr/local/bin/terragrunt && chmod +x /usr/local/bin/terragrunt
+    - |
+      curl -sL "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" \
+        -o /usr/local/bin/kubectl && chmod +x /usr/local/bin/kubectl
+    - echo "$STAGING_KUBECONFIG" | base64 -d > /tmp/kubeconfig
+    - export KUBECONFIG=/tmp/kubeconfig
+    - cd infrastructure/live/staging/[[.AppName]]
+    - APP_IMAGE="$IMAGE:$CI_COMMIT_SHA" terragrunt run --all apply --non-interactive
+  environment:
+    name: staging
+  needs:
+    - build
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+
+deploy-production:
+  stage: deploy
+  image: ubuntu:22.04
+  when: manual
+  variables:
+    AWS_ACCESS_KEY_ID: $PRODUCTION_AWS_ACCESS_KEY_ID
+    AWS_SECRET_ACCESS_KEY: $PRODUCTION_AWS_SECRET_ACCESS_KEY
+    AWS_DEFAULT_REGION: us-east-1
+  script:
+    - apt-get update -qq && apt-get install -y -qq curl unzip
+    - |
+      curl -sL "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.zip" \
+        -o /tmp/tofu.zip && unzip -q /tmp/tofu.zip -d /usr/local/bin tofu && chmod +x /usr/local/bin/tofu
+    - |
+      curl -sL "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_amd64" \
+        -o /usr/local/bin/terragrunt && chmod +x /usr/local/bin/terragrunt
+    - |
+      curl -sL "https://dl.k8s.io/release/$(curl -Ls https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" \
+        -o /usr/local/bin/kubectl && chmod +x /usr/local/bin/kubectl
+    - echo "$PRODUCTION_KUBECONFIG" | base64 -d > /tmp/kubeconfig
+    - export KUBECONFIG=/tmp/kubeconfig
+    - cd infrastructure/live/production/[[.AppName]]
+    - APP_IMAGE="$IMAGE:$CI_COMMIT_SHA" terragrunt run --all apply --non-interactive
+  environment:
+    name: production
+  needs:
+    - deploy-staging
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"

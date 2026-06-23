@@ -1,0 +1,23 @@
+.PHONY: build run test lint docker-build
+
+APP := [[.AppName]]
+IMAGE := $(APP):latest
+PORT := [[.Port]]
+
+build:
+	go build -o bin/$(APP) ./main.go
+
+run:
+	PORT=$(PORT) go run ./main.go
+
+test:
+	go test ./... -v
+
+lint:
+	golangci-lint run ./...
+
+docker-build:
+	docker build -t $(IMAGE) .
+
+docker-run: docker-build
+	docker run -p $(PORT):$(PORT) $(IMAGE)

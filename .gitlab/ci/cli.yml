@@ -1,0 +1,40 @@
+cli:lint:
+  stage: lint
+  image: golangci/golangci-lint:latest
+  script:
+    - cd cli && golangci-lint run ./...
+  rules:
+    - changes:
+        - cli/**/*
+
+cli:test:
+  stage: test
+  image: golang:1.22-alpine
+  script:
+    - cd cli && go test ./... -v -race
+  cache:
+    key: go-modules-$CI_COMMIT_REF_SLUG
+    paths:
+      - cli/vendor/
+      - $GOPATH/pkg/mod/
+  rules:
+    - changes:
+        - cli/**/*
+  needs:
+    - cli:lint
+
+cli:build:
+  stage: build
+  image: golang:1.22-alpine
+  script:
+    - cd cli && go build -o bin/devctl ./main.go
+  artifacts:
+    name: devctl-linux-amd64
+    paths:
+      - cli/bin/devctl
+    expire_in: 7 days
+  rules:
+    - changes:
+        - cli/**/*
+  needs:
+    - cli:test
