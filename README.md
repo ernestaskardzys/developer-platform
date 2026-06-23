@@ -9,7 +9,7 @@ A monorepo containing the `devctl` CLI tool and the infrastructure modules that 
 | `cli/` | `devctl` CLI — generates app skeletons and manages infra configs |
 | `infrastructure/modules/` | Reusable OpenTofu modules (k8s-app, redis-k8s, redis, postgres, kafka) |
 | `infrastructure/live/` | Terragrunt configs for staging and production |
-| `.github/workflows/` | CI pipelines for the CLI and infrastructure |
+| `.gitlab/ci/` | CI pipelines for the CLI and infrastructure |
 
 ---
 
